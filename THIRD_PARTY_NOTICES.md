@@ -1,14 +1,30 @@
 # Third-party notices
 
-Quota-Tray is licensed under the [GPL-3.0](LICENSE). The packaged app (`QuotaTray.zip`) includes the following third-party software.
+Quota-Tray is licensed under the [GPL-3.0](LICENSE). The repository and the packaged app (`QuotaTray.zip`) include the following third-party material.
 
 ## Contents
 
+- [Service logos](#service-logos)
 - [pystray](#pystray)
 - [Pillow](#pillow)
 - [six](#six)
 - [Python and Tcl/Tk](#python-and-tcltk)
 - [PyInstaller](#pyinstaller)
+
+## Service logos
+
+The monochrome marks in `assets/providers/` (and the masks made from them in `quota_tray/assets/`) come from two open icon sets, in the selection made by [ai-usagebar](https://github.com/akitaonrails/ai-usagebar) (MIT). Only their shape is used; the app colours them.
+
+| File | Source | License |
+|---|---|---|
+| `claude.svg` | [Simple Icons](https://github.com/simple-icons/simple-icons) `claude` | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `chatgpt.svg` | Simple Icons `openai` | CC0-1.0 |
+| `gemini.svg` | Simple Icons `googlegemini` | CC0-1.0 |
+| `copilot.svg` | Simple Icons `githubcopilot` | CC0-1.0 |
+| `cursor.svg` | Simple Icons `cursor` | CC0-1.0 |
+| `grok.svg` | [lobe-icons](https://github.com/lobehub/lobe-icons) `grok` | [MIT](https://github.com/lobehub/lobe-icons/blob/master/LICENSE) |
+
+These licenses cover the files, not the brands: the logos are trademarks of Anthropic, OpenAI, Google, GitHub, Anysphere and xAI. Quota-Tray uses them only to show which service a figure is about, and is not affiliated with these companies.
 
 ## pystray
 
@@ -35,4 +51,4 @@ Quota-Tray is licensed under the [GPL-3.0](LICENSE). The packaged app (`QuotaTra
 - **What**: builds the packaged app (build tool only). Source: <https://github.com/pyinstaller/pyinstaller>.
 - **License**: GPL-2.0-or-later with a special exception that lets the programs it packages use any license. Its bootloader is part of `QuotaTray.exe`.
 
-The app icon and logo (`assets/`) are original work, part of Quota-Tray. The Claude and ChatGPT logos are not included in this project.
+The app icon and logo (`assets/quota-tray.ico`, `assets/logo.png`) are original work, part of Quota-Tray.

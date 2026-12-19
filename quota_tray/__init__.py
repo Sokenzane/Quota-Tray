@@ -1,3 +1,3 @@
-"""Quota-Tray: remaining Claude and ChatGPT quota in the Windows notification area."""
+"""Quota-Tray: remaining AI quota (Claude, ChatGPT, Gemini) in the Windows notification area."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"

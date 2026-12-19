@@ -7,12 +7,13 @@ from pathlib import Path
 from quota_tray import i18n, paths, statusline, statusline_setup
 
 ROOT = Path(__file__).resolve().parent.parent
-PAYLOAD = {"rate_limits": {"five_hour": {"used_percentage": 28, "resets_at": 1797716655},
-                           "seven_day": {"used_percentage": 39, "resets_at": 1798194323}}}
+FUTURE = 4_000_000_000  # 2096: these resets never pass during the tests
+PAYLOAD = {"rate_limits": {"five_hour": {"used_percentage": 28, "resets_at": FUTURE},
+                           "seven_day": {"used_percentage": 39, "resets_at": FUTURE + 3600}}}
 
 
 def _saved():
-    return json.loads(paths.claude_file().read_text(encoding="utf-8"))
+    return json.loads(paths.claude_file(paths.claude_profile()).read_text(encoding="utf-8"))
 
 
 def test_record_writes_the_file_and_returns_a_line():
@@ -20,7 +21,7 @@ def test_record_writes_the_file_and_returns_a_line():
     assert line == "Left 5h 72% · 7d 61%"
     saved = _saved()
     assert saved["five_hour"]["used_percentage"] == 28
-    assert saved["seven_day"]["resets_at"] == 1798194323
+    assert saved["seven_day"]["resets_at"] == FUTURE + 3600
     assert saved["updated_at"] == 1797700000
 
 
@@ -40,7 +41,7 @@ def test_a_missing_window_keeps_the_previous_value():
 def test_without_rate_limits_nothing_is_written():
     assert statusline.record({"model": {"display_name": "x"}}) == ""
     assert statusline.record("garbage") == ""
-    assert not paths.claude_file().exists()
+    assert not paths.claude_file(paths.claude_profile()).exists()
 
 
 def test_build_line_survives_invalid_input():
@@ -50,14 +51,16 @@ def test_build_line_survives_invalid_input():
 
 def test_chained_status_line_comes_first():
     paths.data_dir().mkdir(parents=True)
-    paths.chain_file().write_text(f'"{sys.executable}" -c "print(\'previous bar\')"', encoding="utf-8")
-    line = statusline.build_line(json.dumps(PAYLOAD).encode())
+    profile = paths.claude_profile()
+    paths.chain_file(profile).write_text(f'"{sys.executable}" -c "print(\'previous bar\')"', encoding="utf-8")
+    line = statusline.build_line(json.dumps(PAYLOAD).encode(), profile)
     assert line == "previous bar | Left 5h 72% · 7d 61%"
 
 
 def test_command_line_end_to_end(tmp_path):
     """The real entry point: JSON on stdin, one line on stdout, file written."""
     env = dict(os.environ, QUOTA_TRAY_DATA_DIR=str(tmp_path / "e2e"), PYTHONPATH=str(ROOT))
+    env.pop("CLAUDE_CONFIG_DIR", None)  # the default Claude Code profile: claude.json
     result = subprocess.run([sys.executable, "-m", "quota_tray", "--statusline", "--lang", "en"],
                             input=json.dumps(PAYLOAD).encode(), capture_output=True, env=env,
                             cwd=str(ROOT), timeout=30)
@@ -92,7 +95,7 @@ def test_apply_keeps_other_settings_and_makes_a_backup():
     statusline_setup.apply(statusline_setup.inspect())
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["theme"] == "dark"
-    assert saved["statusLine"]["command"].endswith("--statusline")
+    assert "--statusline" in saved["statusLine"]["command"]
     assert json.loads(path.with_name(statusline_setup.BACKUP_NAME).read_text(encoding="utf-8")) == {"theme": "dark"}
     assert statusline_setup.inspect().status == statusline_setup.CONNECTED
 
@@ -110,7 +113,7 @@ def test_apply_refuses_to_replace_an_existing_bar_without_chain():
 def test_apply_with_chain_saves_the_previous_command():
     _write_settings({"statusLine": {"type": "command", "command": "my-bar"}})
     statusline_setup.apply(statusline_setup.inspect(), chain=True)
-    assert paths.chain_file().read_text(encoding="utf-8") == "my-bar"
+    assert paths.chain_file(paths.claude_profile()).read_text(encoding="utf-8") == "my-bar"
     assert statusline_setup.inspect().status == statusline_setup.CONNECTED
 
 
@@ -119,7 +122,7 @@ def test_an_older_quota_tray_entry_is_replaced_without_chaining():
     plan = statusline_setup.inspect()
     assert plan.status == statusline_setup.FREE
     statusline_setup.apply(plan)
-    assert not paths.chain_file().exists()
+    assert not paths.chain_file(paths.claude_profile()).exists()
 
 
 def test_interactive_connect_flow():
@@ -142,17 +145,23 @@ def test_cli_dry_run_then_apply(capsys):
     assert paths.claude_settings_file().exists()
 
 
-def test_a_chained_quota_tray_command_is_never_run():
+def test_a_chained_quota_tray_command_is_never_run(monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a recursive hook must not even be started")
+
+    monkeypatch.setattr(subprocess, "Popen", forbidden)
     paths.data_dir().mkdir(parents=True)
-    paths.chain_file().write_text('"C:/x/QuotaTray.exe" --statusline', encoding="utf-8")
-    assert statusline.build_line(json.dumps(PAYLOAD).encode()) == "Left 5h 72% · 7d 61%"
+    profile = paths.claude_profile()
+    paths.chain_file(profile).write_text('"C:/x/QuotaTray.exe" --statusline', encoding="utf-8")
+    assert statusline.build_line(json.dumps(PAYLOAD).encode(), profile) == "Left 5h 72% · 7d 61%"
 
 
 def test_no_chaining_inside_a_chained_call(monkeypatch):
     paths.data_dir().mkdir(parents=True)
-    paths.chain_file().write_text(f'"{sys.executable}" -c "print(\'previous bar\')"', encoding="utf-8")
+    profile = paths.claude_profile()
+    paths.chain_file(profile).write_text(f'"{sys.executable}" -c "print(\'previous bar\')"', encoding="utf-8")
     monkeypatch.setenv(statusline.CHAIN_GUARD, "1")
-    assert "previous bar" not in statusline.build_line(json.dumps(PAYLOAD).encode())
+    assert "previous bar" not in statusline.build_line(json.dumps(PAYLOAD).encode(), profile)
 
 
 def test_the_original_backup_is_never_overwritten():

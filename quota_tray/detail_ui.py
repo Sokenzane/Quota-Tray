@@ -4,12 +4,13 @@ from __future__ import annotations
 import queue
 import threading
 import time
-from typing import Callable, Dict, Optional
+from typing import Callable, List, Optional, Sequence, Tuple
 
-from .formatting import fmt_age, fmt_clock, fmt_duration, fmt_percent, window_long
+from .formatting import fmt_age, fmt_clock, fmt_duration, fmt_pace, fmt_percent, window_long
 from .i18n import t
-from .icon import color_for
-from .model import STALE_SECONDS, ProviderData, Snapshot, Window
+from .icon import color_for, logo_image
+from .model import STALE_SECONDS, ProviderData, Window
+from .providers import by_key, color_of
 
 BG = "#1f2328"
 FG = "#e6edf3"
@@ -17,6 +18,7 @@ MUTED = "#9aa1ab"
 WARNING = "#f0a030"
 TRACK = "#3a3f46"
 BORDER = "#3d444d"
+SEPARATOR = "#30363d"  # thin line between providers, just lighter than the background
 FONT = ("Segoe UI", 10)
 FONT_SMALL = ("Segoe UI", 9)
 FONT_TITLE = ("Segoe UI", 11, "bold")
@@ -24,18 +26,44 @@ REFRESH_MS = 5000
 SPI_GETWORKAREA = 0x0030
 
 
+def _open(url: str) -> None:
+    """Opens an official usage page in the default browser (only http(s) links are allowed)."""
+    if url.startswith("https://"):
+        import webbrowser
+
+        webbrowser.open(url)
+
+
 def _hex(rgba: tuple) -> str:
     return "#%02x%02x%02x" % rgba[:3]
 
 
 def _work_area() -> Optional[tuple]:
-    """Desktop work area (without the taskbar) as (left, top, right, bottom), or None."""
+    """Work area (without the taskbar) of the monitor under the mouse, where the tray icon was
+    just clicked, as (left, top, right, bottom); None if unknown."""
     try:
         import ctypes
         from ctypes import wintypes
 
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                        ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        user32.MonitorFromPoint.argtypes = (wintypes.POINT, wintypes.DWORD)
+        user32.MonitorFromPoint.restype = wintypes.HMONITOR
+        user32.GetMonitorInfoW.argtypes = (wintypes.HMONITOR, ctypes.POINTER(MONITORINFO))
+        user32.GetMonitorInfoW.restype = wintypes.BOOL
+        point = wintypes.POINT()
+        info = MONITORINFO()
+        info.cbSize = ctypes.sizeof(MONITORINFO)
+        if user32.GetCursorPos(ctypes.byref(point)):
+            monitor = user32.MonitorFromPoint(point, 2)  # MONITOR_DEFAULTTONEAREST
+            if monitor and user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+                work = info.rcWork
+                return work.left, work.top, work.right, work.bottom
         rect = wintypes.RECT()
-        ctypes.windll.user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(rect), 0)  # type: ignore[attr-defined]
+        user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(rect), 0)
         return rect.left, rect.top, rect.right, rect.bottom
     except (AttributeError, OSError):
         return None
@@ -44,14 +72,17 @@ def _work_area() -> Optional[tuple]:
 class DetailUI(threading.Thread):
     """Runs Tk in its own thread; other threads talk to it through a command queue."""
 
-    def __init__(self, get_snapshot: Callable[[], Snapshot], logos: Optional[Dict[str, object]] = None):
+    def __init__(self, get_providers: Callable[[], Sequence[ProviderData]],
+                 get_series: Callable[[str], List[Tuple[float, float]]] = lambda _key: []):
         super().__init__(daemon=True)
-        self._get_snapshot = get_snapshot
-        self._logos = logos
+        self._get_providers = get_providers
+        self._get_series = get_series
         self._photos: list = []  # Tk keeps no reference to images: we do
         self._commands: "queue.Queue[str]" = queue.Queue()
         self._win = None
         self._frame = None
+        self._canvas = None
+        self._scrolls = False
         self._job = None
         self._opened_at = 0.0
 
@@ -81,10 +112,18 @@ class DetailUI(threading.Thread):
                     stop = True
         except queue.Empty:
             pass
-        if stop:
-            self._root.quit()
-        else:
-            self._root.after(100, self._pump)
+        except Exception:  # a broken redraw must not stop the window from answering later
+            self._close()
+        finally:
+            if stop:
+                self._close()
+                self._photos = []  # images and widgets are released here, in the Tk thread
+                self._root.quit()
+                self._root.destroy()  # Tk is torn down in its own thread
+                self._root = None
+                self._tk = None
+            else:
+                self._root.after(100, self._pump)
 
     def _scale(self) -> float:
         try:
@@ -99,9 +138,16 @@ class DetailUI(threading.Thread):
         win.attributes("-topmost", True)
         win.configure(bg=BG)
         self._win = win
-        self._frame = tk.Frame(win, bg=BG, highlightbackground=BORDER, highlightthickness=1)
-        self._frame.pack(fill="both", expand=True)
+        border = tk.Frame(win, bg=BG, highlightbackground=BORDER, highlightthickness=1)
+        border.pack(fill="both", expand=True)
+        # Content inside a canvas, so that it can scroll when even the compact version is too tall.
+        self._canvas = tk.Canvas(border, bg=BG, highlightthickness=0, bd=0)
+        self._canvas.pack(fill="both", expand=True)
+        self._frame = tk.Frame(self._canvas, bg=BG)
+        self._canvas.create_window(0, 0, window=self._frame, anchor="nw")
+        win.bind("<MouseWheel>", self._on_wheel)
         self._opened_at = time.time()
+        self._area = _work_area()  # the screen of the tray, kept while the window is open
         win.bind("<Escape>", lambda _event: self._close())
         win.bind("<FocusOut>", self._on_focus_out)
         self._rebuild()
@@ -122,56 +168,82 @@ class DetailUI(threading.Thread):
             self._win.destroy()
         self._win = None
         self._frame = None
+        self._canvas = None
+        self._scrolls = False
 
     def _rebuild(self) -> None:
         if self._win is None or self._frame is None:
             return
-        for child in self._frame.winfo_children():
-            child.destroy()
-        self._photos = []
-        self._build(self._frame, self._get_snapshot(), time.time())
-        self._place()
-        self._job = self._win.after(REFRESH_MS, self._rebuild)
+        providers = self._get_providers()
+        now = time.time()
+        top = self._canvas.yview()[0] if self._canvas is not None else 0.0  # keep the reading position
+        try:
+            for compact in (False, True):  # if the full version does not fit the screen, a compact one
+                for child in self._frame.winfo_children():
+                    child.destroy()
+                self._photos = []
+                self._build(self._frame, providers, now, compact)
+                if self._place(top):
+                    break
+        finally:
+            if self._win is not None:
+                self._job = self._win.after(REFRESH_MS, self._rebuild)
 
-    def _place(self) -> None:
-        """Bottom-right corner of the work area, just above the tray."""
+    def _place(self, top: float = 0.0) -> bool:
+        """Bottom-right corner of the work area, just above the tray. False if it is too tall to fit
+        (it is then kept inside the screen and its content scrolls with the mouse wheel)."""
         win = self._win
         win.update_idletasks()
-        width, height = win.winfo_reqwidth(), win.winfo_reqheight()
-        area = _work_area() or (0, 0, win.winfo_screenwidth(), win.winfo_screenheight())
+        width, height = self._frame.winfo_reqwidth() + 2, self._frame.winfo_reqheight() + 2  # + border
+        area = getattr(self, "_area", None) or (0, 0, win.winfo_screenwidth(), win.winfo_screenheight())
         margin = int(12 * self._scale())
-        win.geometry(f"{width}x{height}+{area[2] - width - margin}+{area[3] - height - margin}")
+        room = area[3] - area[1] - 2 * margin
+        fits = height <= room
+        height = min(height, room)
+        self._scrolls = not fits
+        self._canvas.configure(width=width - 2, height=height - 2,
+                               scrollregion=(0, 0, self._frame.winfo_reqwidth(), self._frame.winfo_reqheight()))
+        self._canvas.yview_moveto(top if not fits else 0)
+        win.geometry(f"{width}x{height}+{area[2] - width - margin}+{max(area[1] + margin, area[3] - height - margin)}")
+        return fits
+
+    def _on_wheel(self, event) -> None:
+        if getattr(self, "_scrolls", False):
+            self._canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
 
     def _logo_photo(self, provider: ProviderData, side: int):
-        """The provider's logo as a light silhouette, or None (created in the Tk thread)."""
-        logo = (self._logos or {}).get(provider.name.lower())
-        if logo is None:
+        """The provider's logo in its colour, or None (created in the Tk thread)."""
+        image = logo_image(provider.key, side, color_of(provider.key))
+        if image is None:
             return None
         try:
-            from PIL import Image, ImageOps, ImageTk
+            from PIL import ImageTk
 
-            fitted = ImageOps.contain(logo, (side, side), Image.LANCZOS)
-            tinted = Image.new("RGBA", fitted.size, (230, 237, 243, 255))
-            tinted.putalpha(fitted.getchannel("A"))
-            photo = ImageTk.PhotoImage(tinted, master=self._root)
+            photo = ImageTk.PhotoImage(image, master=self._root)
         except Exception:
             return None
         self._photos.append(photo)
         return photo
 
-    def _build(self, frame, snapshot: Snapshot, now: float) -> None:
+    def _build(self, frame, providers: Sequence[ProviderData], now: float, compact: bool = False) -> None:
+        """Every provider; `compact` leaves out the forecasts and charts to save height."""
         scale = self._scale()
-        for provider in snapshot.providers():
+        for index, provider in enumerate(providers):
+            if index > 0:  # a light line between providers, short of both edges
+                self._tk.Frame(frame, bg=SEPARATOR, height=max(1, round(scale))).pack(
+                    fill="x", padx=int(28 * scale), pady=(12, 0))
             block = self._tk.Frame(frame, bg=BG)
             block.pack(fill="x", padx=14, pady=(12, 0))
             self._build_header(block, provider, scale)
             if not provider.has_data():
-                self._tk.Label(block, text=t("detail.no_data_" + provider.name.lower()), bg=BG, fg=MUTED,
+                self._tk.Label(block, text=t("detail.no_data_" + provider.key), bg=BG, fg=MUTED,
                                font=FONT, anchor="w", justify="left",
                                wraplength=int(280 * scale)).pack(fill="x", pady=(2, 0))
                 continue
             for key, window in provider.windows():
-                self._build_window(block, key, window, now, scale)
+                self._build_window(block, key, window, now, scale, compact)
+            if not compact:
+                self._build_chart(block, provider, now, scale)
             self._build_footer(block, provider, now)
         self._tk.Frame(frame, bg=BG, height=12).pack()
 
@@ -181,9 +253,37 @@ class DetailUI(threading.Thread):
         logo = self._logo_photo(provider, int(18 * scale))
         if logo is not None:
             self._tk.Label(head, image=logo, bg=BG).pack(side="left", padx=(0, 6))
-        self._tk.Label(head, text=provider.name, bg=BG, fg=FG, font=FONT_TITLE, anchor="w").pack(side="left")
+        name = self._tk.Label(head, text=provider.name, bg=BG, fg=FG, font=FONT_TITLE, anchor="w")
+        name.pack(side="left")
+        url = by_key(provider.key).usage_url
+        if url:  # the name opens the service's own usage page
+            arrow = self._tk.Label(head, text="↗", bg=BG, fg=MUTED, font=FONT)
+            arrow.pack(side="left", padx=(4, 0))
+            for widget in (name, arrow):
+                widget.configure(cursor="hand2")
+                widget.bind("<Button-1>", lambda _event, link=url: _open(link))
 
-    def _build_window(self, block, key: str, window: Window, now: float, scale: float) -> None:
+    def _build_chart(self, block, provider: ProviderData, now: float, scale: float) -> None:
+        """Small line of the limiting quota over the last day, from the local history."""
+        span = 24 * 3600
+        points = [(stamp, value) for stamp, value in self._get_series(provider.series_key) if stamp >= now - span]
+        if len(points) < 2:
+            return
+        tk = self._tk
+        width, height = int(220 * scale), int(28 * scale)
+        row = tk.Frame(block, bg=BG)
+        row.pack(fill="x", pady=(6, 0))
+        tk.Label(row, text=t("detail.last_24h"), bg=BG, fg=MUTED, font=FONT_SMALL, width=11, anchor="w",
+                 justify="left", wraplength=int(70 * scale)).pack(side="left")
+        canvas = tk.Canvas(row, width=width, height=height, bg=BG, highlightthickness=0)
+        canvas.pack(side="left", padx=(0, 8))
+        canvas.create_line(0, height - 1, width, height - 1, fill=SEPARATOR)
+        coords = []
+        for stamp, value in points:
+            coords += [(stamp - (now - span)) / span * (width - 1), (1 - value / 100) * (height - 3) + 1]
+        canvas.create_line(*coords, fill=_hex(color_of(provider.key)), width=max(1, round(1.5 * scale)))
+
+    def _build_window(self, block, key: str, window: Window, now: float, scale: float, compact: bool = False) -> None:
         tk = self._tk
         remaining = window.remaining(now)
         bar_w, bar_h = int(220 * scale), int(10 * scale)
@@ -203,6 +303,10 @@ class DetailUI(threading.Thread):
             info = t("detail.reset_done", when=when)
         tk.Label(block, text=info, bg=BG, fg=MUTED, font=FONT_SMALL, anchor="w").pack(
             fill="x", padx=(int(70 * scale), 0))
+        pace = None if compact else fmt_pace(window, key, now)
+        if pace is not None:
+            tk.Label(block, text=pace, bg=BG, fg=MUTED, font=FONT_SMALL, anchor="w").pack(
+                fill="x", padx=(int(70 * scale), 0))
 
     def _build_footer(self, block, provider: ProviderData, now: float) -> None:
         age = provider.age(now)

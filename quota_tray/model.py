@@ -6,10 +6,12 @@ from typing import Iterator, Optional, Tuple
 
 CLAUDE = "Claude"
 CHATGPT = "ChatGPT"
+GEMINI = "Gemini"
 FIVE_HOUR = "five_hour"
 SEVEN_DAY = "seven_day"
+WINDOW_SECONDS = {FIVE_HOUR: 5 * 3600, SEVEN_DAY: 7 * 86400}
 
-LOW_THRESHOLD = 10.0  # % remaining under which the "low" sound plays
+LOW_THRESHOLD = 10.0  # % remaining under which the "low" alert fires
 STALE_SECONDS = 6 * 3600  # data older than this is flagged as outdated
 
 
@@ -29,12 +31,27 @@ class Window:
 
 @dataclass(frozen=True)
 class ProviderData:
-    """What is known about one provider's quota."""
+    """What is known about one provider's quota.
+
+    `available` is False when the provider's source is not on this PC at all (for example the
+    Gemini CLI is not installed): such a provider is hidden rather than shown as "no data".
+    """
 
     name: str
     five_hour: Optional[Window] = None
     seven_day: Optional[Window] = None
     updated_at: Optional[float] = None  # Unix seconds of the latest data
+    available: bool = True
+    profile: Optional[str] = None  # cache identity, independent of the service shown in the menu
+
+    @property
+    def series_key(self) -> str:
+        return f"{self.key}-{self.profile}" if self.profile else self.key
+
+    @property
+    def key(self) -> str:
+        """Stable identifier, e.g. "claude" (used for settings, colours and logos)."""
+        return self.name.lower()
 
     def windows(self) -> Iterator[Tuple[str, Window]]:
         """Known windows as (FIVE_HOUR | SEVEN_DAY, window)."""
@@ -56,11 +73,17 @@ class ProviderData:
         values = [window.remaining(now) for _, window in self.windows()]
         return min(values) if values else None
 
+    def limiting(self, now: float) -> Optional[Tuple[str, Window]]:
+        """The window that will limit you first, or None."""
+        known = list(self.windows())
+        return min(known, key=lambda item: item[1].remaining(now)) if known else None
+
 
 @dataclass(frozen=True)
 class Snapshot:
-    claude: ProviderData
-    chatgpt: ProviderData
+    """The latest data of every provider, in display order."""
 
-    def providers(self) -> Tuple[ProviderData, ProviderData]:
-        return (self.claude, self.chatgpt)
+    providers: Tuple[ProviderData, ...]
+
+    def get(self, key: str) -> Optional[ProviderData]:
+        return next((p for p in self.providers if p.key == key), None)

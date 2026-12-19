@@ -1,11 +1,12 @@
-"""Formatting of times, durations and the tray tooltip."""
+"""Formatting of times, durations, forecasts and the tray tooltip."""
 from __future__ import annotations
 
 from datetime import datetime, tzinfo
-from typing import Optional
+from typing import Optional, Sequence
 
 from .i18n import t, weekday_name
-from .model import STALE_SECONDS, ProviderData, Snapshot
+from .model import STALE_SECONDS, ProviderData, Window
+from .pacing import CLOSE, ON_PACE, RUNS_OUT, SPENT, forecast
 
 TOOLTIP_MAX = 127  # Windows truncates tray tooltips beyond this length
 
@@ -25,10 +26,14 @@ def window_long(key: str) -> str:
 
 
 def fmt_clock(epoch: float, now: float, tz: Optional[tzinfo] = None) -> str:
-    """HH:MM for today, otherwise the weekday and HH:MM."""
-    moment = datetime.fromtimestamp(epoch, tz)
+    """HH:MM for today, otherwise the weekday and HH:MM ("?" for a date that cannot be shown)."""
+    try:
+        moment = datetime.fromtimestamp(epoch, tz)
+        today = datetime.fromtimestamp(now, tz).date()
+    except (OverflowError, OSError, ValueError):
+        return "?"
     hhmm = moment.strftime("%H:%M")
-    if moment.date() == datetime.fromtimestamp(now, tz).date():
+    if moment.date() == today:
         return hhmm
     return f"{weekday_name(moment.weekday())} {hhmm}"
 
@@ -60,6 +65,34 @@ def fmt_age(seconds: Optional[float]) -> str:
     return t("age.days", n=hours // 24)
 
 
+def fmt_pace(window: Window, key: str, now: float, tz: Optional[tzinfo] = None) -> Optional[str]:
+    """One-line forecast for the details window, or None when it is too early to tell."""
+    pace = forecast(window, key, now)
+    if pace is None:
+        return None
+    if pace.status == SPENT:
+        return t("pace.spent")
+    if pace.status == ON_PACE:
+        return t("pace.on_pace", n=round(pace.left_at_reset or 0))
+    if pace.status == CLOSE:
+        return t("pace.close")
+    if pace.status == RUNS_OUT and pace.runs_out_at is not None:
+        return t("pace.runs_out_at", when=fmt_clock(pace.runs_out_at, now, tz))
+    return t("pace.runs_out")
+
+
+WARNING_SIGN = "⚠ "
+
+
+def runs_out_early(data: ProviderData, now: float) -> bool:
+    """True if, at the current pace, a window will run out before it resets."""
+    for key, window in data.windows():
+        pace = forecast(window, key, now)
+        if pace is not None and pace.status == RUNS_OUT:
+            return True
+    return False
+
+
 def provider_line(data: ProviderData, now: float, tz: Optional[tzinfo] = None, with_age: bool = True) -> str:
     """One tooltip line, e.g. "Claude 5h 72% (21:40) · 7d 61% (Mon 08:00)"."""
     if not data.has_data():
@@ -70,18 +103,32 @@ def provider_line(data: ProviderData, now: float, tz: Optional[tzinfo] = None, w
         if window.resets_at is not None:
             text += f" ({fmt_clock(window.resets_at, now, tz)})"
         parts.append(text)
-    line = f"{data.name} " + " · ".join(parts)
+    line = (WARNING_SIGN if runs_out_early(data, now) else "") + f"{data.name} " + " · ".join(parts)
     age = data.age(now)
     if with_age and age is not None and age > STALE_SECONDS:
         line += f" [{fmt_age(age)}]"
     return line
 
 
-def tooltip(snapshot: Snapshot, now: float, tz: Optional[tzinfo] = None) -> str:
-    """Two-line tooltip, shortened if needed to fit Windows' 127 characters."""
-    text = "\n".join(provider_line(p, now, tz) for p in snapshot.providers())
-    if len(text) > TOOLTIP_MAX:
-        text = "\n".join(provider_line(p, now, tz, with_age=False) for p in snapshot.providers())
-    if len(text) > TOOLTIP_MAX:
-        text = text[: TOOLTIP_MAX - 1] + "…"
-    return text
+def compact_line(data: ProviderData, now: float, tz: Optional[tzinfo] = None) -> str:
+    """Shorter line: the limiting window only, e.g. "Claude 61% (Mon 08:00)"."""
+    limiting = data.limiting(now)
+    if limiting is None:
+        return t("tooltip.no_data", name=data.name)
+    _, window = limiting
+    line = (WARNING_SIGN if runs_out_early(data, now) else "") + f"{data.name} {fmt_percent(window.remaining(now))}"
+    if window.resets_at is not None:
+        line += f" ({fmt_clock(window.resets_at, now, tz)})"
+    return line
+
+
+def tooltip(providers: Sequence[ProviderData], now: float, tz: Optional[tzinfo] = None) -> str:
+    """One line per provider, shortened step by step to fit Windows' 127 characters."""
+    if not providers:
+        return "Quota-Tray"
+    for build in (lambda p: provider_line(p, now, tz), lambda p: provider_line(p, now, tz, with_age=False),
+                  lambda p: compact_line(p, now, tz)):
+        text = "\n".join(build(p) for p in providers)
+        if len(text) <= TOOLTIP_MAX:
+            return text
+    return text[: TOOLTIP_MAX - 1] + "…"

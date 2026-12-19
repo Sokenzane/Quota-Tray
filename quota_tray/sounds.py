@@ -21,6 +21,7 @@ _PATTERNS: Dict[str, Tuple[float, List[Tuple[float, float, float]]]] = {
 }
 
 _cache: Dict[str, bytes] = {}
+_playing = threading.Lock()  # one sound at a time: simultaneous alerts do not pile up threads
 
 
 def _tone(freq: float, duration: float, volume: float) -> List[int]:
@@ -63,9 +64,21 @@ def _play_blocking(kind: str) -> None:
         pass
 
 
+def _play_one(kind: str) -> None:
+    try:
+        _play_blocking(kind)
+    finally:
+        _playing.release()
+
+
 def play(kind: str) -> None:
-    """Plays a sound in the background."""
-    threading.Thread(target=_play_blocking, args=(kind,), daemon=True).start()
+    """Plays a sound in the background (skipped if one is already playing: no thread is even started)."""
+    if not _playing.acquire(blocking=False):
+        return  # a sound is already playing: two alerts at once give one sound
+    try:
+        threading.Thread(target=_play_one, args=(kind,), daemon=True).start()
+    except RuntimeError:
+        _playing.release()
 
 
 def play_now(kind: str) -> None:
