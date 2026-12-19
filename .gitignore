@@ -1,0 +1,21 @@
+# Build output (published through GitHub Releases, not committed)
+build/
+dist/
+*.spec
+*.exe
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Optional logos the user adds themselves (they belong to their owners)
+assets/logos/
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

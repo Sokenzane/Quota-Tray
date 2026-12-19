@@ -1,0 +1,45 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Which figures are concerned?
+      options:
+        - Claude
+        - ChatGPT
+        - Both
+        - Neither (icon, sound, menu, startup…)
+  - type: input
+    id: version
+    attributes:
+      label: Quota-Tray version
+      placeholder: e.g. 1.0.0 (right-click QuotaTray.exe > Properties, or run QuotaTray.exe --version)
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: e.g. Windows 10 22H2, Windows 11 24H2
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Error log
+      description: If the app crashed, paste the content of `error.log` (in the settings folder, from the tray menu > Open settings folder). Remove anything personal first.
+      render: text
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Drag and drop images here if useful.

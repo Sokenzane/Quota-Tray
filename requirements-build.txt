@@ -1,0 +1,5 @@
+# Exact versions for the released exe (updated by Dependabot)
+pystray==0.19.5
+Pillow==12.3.0
+six==1.17.0
+pyinstaller==6.22.3

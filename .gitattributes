@@ -1,0 +1,9 @@
+* text=auto
+
+# Windows batch files keep Windows line endings
+*.bat text eol=crlf
+
+# Binaries
+*.ico binary
+*.png binary
+*.exe binary
