@@ -6,7 +6,7 @@ Missing keys fall back to English.
 from __future__ import annotations
 
 import os
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 SUPPORTED = ("en", "fr")
 FRENCH_PRIMARY_LANGID = 0x0C
@@ -126,15 +126,22 @@ STRINGS: Dict[str, Dict[str, str]] = {
 _language = "en"
 
 
-def detect_system_language() -> str:
-    """French if Windows (or the environment) is in French, English otherwise."""
+def _windows_language() -> Optional[str]:
+    """"fr" or "en" from the Windows display language, or None when not on Windows."""
     try:
         import ctypes
 
         lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()  # type: ignore[attr-defined]
-        return "fr" if (lang_id & 0x3FF) == FRENCH_PRIMARY_LANGID else "en"
     except (AttributeError, OSError):
-        pass
+        return None
+    return "fr" if (lang_id & 0x3FF) == FRENCH_PRIMARY_LANGID else "en"
+
+
+def detect_system_language() -> str:
+    """French if Windows (or the environment) is in French, English otherwise."""
+    windows = _windows_language()
+    if windows is not None:
+        return windows
     code = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "")[:2].lower()
     return code if code in SUPPORTED else "en"
 

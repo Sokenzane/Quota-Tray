@@ -29,7 +29,13 @@ def test_set_language_and_auto(monkeypatch):
     assert i18n.set_language("auto") == "en"
 
 
+def test_detection_from_windows(monkeypatch):
+    monkeypatch.setattr(i18n, "_windows_language", lambda: "fr")
+    assert i18n.detect_system_language() == "fr"
+
+
 def test_detection_from_the_environment(monkeypatch):
+    monkeypatch.setattr(i18n, "_windows_language", lambda: None)  # as on Linux and macOS
     monkeypatch.setenv("LC_ALL", "fr_FR.UTF-8")
     assert i18n.detect_system_language() == "fr"
     monkeypatch.setenv("LC_ALL", "de_DE.UTF-8")
