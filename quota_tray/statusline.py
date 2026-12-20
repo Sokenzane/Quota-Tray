@@ -19,7 +19,7 @@ from typing import Optional
 
 from . import i18n, paths
 from .config import Config
-from .formatting import fmt_percent, window_short
+from .formatting import fmt_remaining, window_short
 from .model import FIVE_HOUR, SEVEN_DAY, Window
 from .util import Command, percent, to_epoch
 
@@ -60,23 +60,25 @@ def record(payload: object, now: Optional[float] = None) -> str:
     if not isinstance(limits, dict):
         return ""
     data = _load_saved()  # a window missing from this payload keeps its last known value
+    stamp = time.time() if now is None else now
     changed = False
     parts = []
     for key in (FIVE_HOUR, SEVEN_DAY):
         window = limits.get(key)
         used = percent(window.get("used_percentage")) if isinstance(window, dict) else None
         if used is not None:
-            data[key] = {"used_percentage": used, "resets_at": window.get("resets_at")}  # type: ignore[union-attr]
+            data[key] = {"used_percentage": used, "resets_at": window.get("resets_at"),  # type: ignore[union-attr]
+                         "measured_at": stamp}  # each window keeps the time of its own reading
             changed = True
         stored = data.get(key)
         stored_used = percent(stored.get("used_percentage")) if isinstance(stored, dict) else None
         if stored_used is not None:
             # Same rule as the icon: a window whose reset time has passed is full again.
             shown = Window(stored_used, to_epoch(stored.get("resets_at")))  # type: ignore[union-attr]
-            parts.append(f"{window_short(key)} {fmt_percent(shown.remaining(time.time() if now is None else now))}")
+            parts.append(f"{window_short(key)} {fmt_remaining(shown, stamp)}")
     if changed:
         data["profile"] = paths.claude_profile() or "default"
-        data["updated_at"] = time.time() if now is None else now
+        data["updated_at"] = stamp
         try:
             _save(data)
         except OSError:

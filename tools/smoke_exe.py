@@ -38,7 +38,8 @@ def _hook(exe: str, folder: Path, custom: bool) -> bool:
     data = json.loads(saved.read_text(encoding="utf-8"))
     return (result.returncode == 0 and "5h 72%" in output and "7d 61%" in output
             and data.get("profile") == profile
-            and all(data.get(k) == v for k, v in PAYLOAD["rate_limits"].items()))
+            and all({f: data.get(k, {}).get(f) for f in v} == v for k, v in PAYLOAD["rate_limits"].items())
+            and all(isinstance(data.get(k, {}).get("measured_at"), (int, float)) for k in PAYLOAD["rate_limits"]))
 
 
 def main(exe: str) -> int:

@@ -15,6 +15,12 @@ def fmt_percent(value: float) -> str:
     return t("pct", n=round(value))
 
 
+def fmt_remaining(window: Window, now: float) -> str:
+    """Remaining % of a window, with "~" when it is assumed after a reset rather than measured."""
+    text = fmt_percent(window.remaining(now))
+    return "~" + text if window.estimated(now) else text
+
+
 def window_short(key: str) -> str:
     """Short window label for the tooltip: "5h" / "7d"."""
     return t("short." + key)
@@ -99,7 +105,7 @@ def provider_line(data: ProviderData, now: float, tz: Optional[tzinfo] = None, w
         return t("tooltip.no_data", name=data.name)
     parts = []
     for key, window in data.windows():
-        text = f"{window_short(key)} {fmt_percent(window.remaining(now))}"
+        text = f"{window_short(key)} {fmt_remaining(window, now)}"
         if window.resets_at is not None:
             text += f" ({fmt_clock(window.resets_at, now, tz)})"
         parts.append(text)
@@ -116,7 +122,7 @@ def compact_line(data: ProviderData, now: float, tz: Optional[tzinfo] = None) ->
     if limiting is None:
         return t("tooltip.no_data", name=data.name)
     _, window = limiting
-    line = (WARNING_SIGN if runs_out_early(data, now) else "") + f"{data.name} {fmt_percent(window.remaining(now))}"
+    line = (WARNING_SIGN if runs_out_early(data, now) else "") + f"{data.name} {fmt_remaining(window, now)}"
     if window.resets_at is not None:
         line += f" ({fmt_clock(window.resets_at, now, tz)})"
     return line

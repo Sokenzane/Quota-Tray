@@ -6,7 +6,7 @@ import threading
 import time
 from typing import Callable, List, Optional, Sequence, Tuple
 
-from .formatting import fmt_age, fmt_clock, fmt_duration, fmt_pace, fmt_percent, window_long
+from .formatting import fmt_age, fmt_clock, fmt_duration, fmt_pace, fmt_remaining, window_long
 from .i18n import t
 from .icon import color_for, logo_image
 from .model import STALE_SECONDS, ProviderData, Window
@@ -241,7 +241,7 @@ class DetailUI(threading.Thread):
                                wraplength=int(280 * scale)).pack(fill="x", pady=(2, 0))
                 continue
             for key, window in provider.windows():
-                self._build_window(block, key, window, now, scale, compact)
+                self._build_window(block, key, window, now, scale, compact, provider.updated_at)
             if not compact:
                 self._build_chart(block, provider, now, scale)
             self._build_footer(block, provider, now)
@@ -283,7 +283,8 @@ class DetailUI(threading.Thread):
             coords += [(stamp - (now - span)) / span * (width - 1), (1 - value / 100) * (height - 3) + 1]
         canvas.create_line(*coords, fill=_hex(color_of(provider.key)), width=max(1, round(1.5 * scale)))
 
-    def _build_window(self, block, key: str, window: Window, now: float, scale: float, compact: bool = False) -> None:
+    def _build_window(self, block, key: str, window: Window, now: float, scale: float, compact: bool = False,
+                      updated_at: Optional[float] = None) -> None:
         tk = self._tk
         remaining = window.remaining(now)
         bar_w, bar_h = int(220 * scale), int(10 * scale)
@@ -293,16 +294,23 @@ class DetailUI(threading.Thread):
         canvas = tk.Canvas(row, width=bar_w, height=bar_h, bg=TRACK, highlightthickness=0)
         canvas.pack(side="left", padx=(0, 8))
         canvas.create_rectangle(0, 0, int(bar_w * remaining / 100), bar_h, fill=_hex(color_for(remaining)), width=0)
-        tk.Label(row, text=fmt_percent(remaining), bg=BG, fg=FG, font=FONT, width=5, anchor="e").pack(side="left")
+        tk.Label(row, text=fmt_remaining(window, now), bg=BG, fg=FG, font=FONT, width=5, anchor="e").pack(side="left")
+        notes = []
+        if window.resets_at is not None:
+            when = fmt_clock(window.resets_at, now)
+            if window.resets_at > now:
+                notes.append(t("detail.reset_at", when=when, delta=fmt_duration(window.resets_at - now)))
+            else:
+                notes.append(t("detail.reset_done_estimated", when=when))
+        older = (window.measured_at is not None and updated_at is not None
+                 and updated_at - window.measured_at > 60)
+        if older:  # this window was missing from the latest reading: say how old its own figure is
+            notes.append(t("detail.window_measured", age=fmt_age(now - window.measured_at)))
+        for info in notes:
+            tk.Label(block, text=info, bg=BG, fg=MUTED, font=FONT_SMALL, anchor="w").pack(
+                fill="x", padx=(int(70 * scale), 0))
         if window.resets_at is None:
             return
-        when = fmt_clock(window.resets_at, now)
-        if window.resets_at > now:
-            info = t("detail.reset_at", when=when, delta=fmt_duration(window.resets_at - now))
-        else:
-            info = t("detail.reset_done", when=when)
-        tk.Label(block, text=info, bg=BG, fg=MUTED, font=FONT_SMALL, anchor="w").pack(
-            fill="x", padx=(int(70 * scale), 0))
         pace = None if compact else fmt_pace(window, key, now)
         if pace is not None:
             tk.Label(block, text=pace, bg=BG, fg=MUTED, font=FONT_SMALL, anchor="w").pack(
@@ -311,5 +319,10 @@ class DetailUI(threading.Thread):
     def _build_footer(self, block, provider: ProviderData, now: float) -> None:
         age = provider.age(now)
         stale = age is not None and age > STALE_SECONDS
-        self._tk.Label(block, text=t("detail.data_age", age=fmt_age(age)), bg=BG, fg=WARNING if stale else MUTED,
+        if provider.key == "claude" and provider.updated_at is not None:
+            # Claude figures only come from Claude Code in a terminal: say when that last happened.
+            text = t("detail.claude_last_reading", when=fmt_clock(provider.updated_at, now), age=fmt_age(age))
+        else:
+            text = t("detail.data_age", age=fmt_age(age))
+        self._tk.Label(block, text=text, bg=BG, fg=WARNING if stale else MUTED,
                        font=FONT_SMALL, anchor="w").pack(fill="x", pady=(4, 0))

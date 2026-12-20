@@ -21,9 +21,15 @@ class Window:
 
     used_percent: float
     resets_at: Optional[float] = None  # Unix seconds
+    measured_at: Optional[float] = None  # Unix seconds of this window's own reading, if known
+
+    def estimated(self, now: float) -> bool:
+        """True once the reset time has passed: the 100 % shown is then assumed, not measured
+        (the quota may already have been used since, for example from another app)."""
+        return self.resets_at is not None and now >= self.resets_at
 
     def remaining(self, now: float) -> float:
-        """Remaining quota in %; 100 once the reset time has passed."""
+        """Remaining quota in %; 100 once the reset time has passed (see estimated())."""
         if self.resets_at is not None and now >= self.resets_at:
             return 100.0
         return max(0.0, min(100.0, 100.0 - self.used_percent))

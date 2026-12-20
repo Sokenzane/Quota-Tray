@@ -80,9 +80,14 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "duration.days": "{days} d {hours} h",
         "detail.reset_at": "reset {when} (in {delta})",
         "detail.reset_done": "reset done at {when}",
+        "detail.reset_done_estimated": "reset done at {when}: ~ means assumed, not measured since",
+        "detail.window_measured": "this figure: {age}",
         "detail.data_age": "Data: {age}",
-        "detail.no_data_claude": ("No data yet. Use \"Connect Claude Code\" in the tray menu, "
-                                  "then send a message in Claude Code."),
+        "detail.claude_last_reading": "Last reading from the terminal: {when} ({age})",
+        "detail.no_data_claude": ("No reading from the terminal yet. Claude's figures come from Claude Code "
+                                  "in a terminal (`claude`), not the Claude app or the VS Code extension. "
+                                  "Use \"Connect Claude Code\" in the tray menu, then send a message. "
+                                  "Click the name to check your usage on claude.ai."),
         "detail.no_data_chatgpt": "No data yet. Run Codex once so its session files contain the quota.",
         "statusline.left": "Left {parts}",
         "connect.title": "Quota-Tray",
@@ -174,9 +179,14 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "duration.days": "{days} j {hours} h",
         "detail.reset_at": "reset {when} (dans {delta})",
         "detail.reset_done": "reset effectué à {when}",
+        "detail.reset_done_estimated": "reset effectué à {when} : ~ veut dire supposé, pas mesuré depuis",
+        "detail.window_measured": "ce chiffre : {age}",
         "detail.data_age": "Donnée : {age}",
-        "detail.no_data_claude": ("Pas de donnée. Utilise « Connecter Claude Code » dans le menu de "
-                                  "l'icône, puis envoie un message dans Claude Code."),
+        "detail.claude_last_reading": "Dernier relevé du terminal : {when} ({age})",
+        "detail.no_data_claude": ("Aucun relevé du terminal. Les chiffres de Claude viennent de Claude Code "
+                                  "dans un terminal (`claude`), pas de l'appli Claude ni de l'extension VS Code. "
+                                  "Utilise « Connecter Claude Code » dans le menu de l'icône, puis envoie un "
+                                  "message. Clique sur le nom pour vérifier ton usage sur claude.ai."),
         "detail.no_data_chatgpt": ("Pas de donnée. Lance Codex une fois pour que ses fichiers de session "
                                    "contiennent le quota."),
         "statusline.left": "Reste {parts}",

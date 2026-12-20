@@ -80,9 +80,10 @@ class History:
     def _record(self, providers: Sequence[ProviderData], now: float) -> None:
         lines = []
         for provider in providers:
-            value = provider.icon_remaining(now)
-            if value is None:
-                continue
+            limiting = provider.limiting(now)
+            if limiting is None or limiting[1].estimated(now):
+                continue  # an assumed 100 % after a reset is not a reading: it never enters the chart
+            value = limiting[1].remaining(now)
             last_time, last_value = self._last.get(provider.series_key, (0.0, None))
             moved = last_value is None or abs(value - last_value) >= 1
             if now - last_time < (ON_CHANGE_SECONDS if moved else EVERY_SECONDS):

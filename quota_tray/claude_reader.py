@@ -14,7 +14,7 @@ def _window(raw: object) -> Optional[Window]:
     used = percent(raw.get("used_percentage")) if isinstance(raw, dict) else None
     if used is None:
         return None
-    return Window(used, to_epoch(raw.get("resets_at")))
+    return Window(used, to_epoch(raw.get("resets_at")), to_epoch(raw.get("measured_at")))
 
 
 def read_claude(path: Path) -> ProviderData:

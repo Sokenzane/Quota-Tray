@@ -431,7 +431,7 @@ def test_settings_are_cleaned_and_saved_atomically():
 def test_status_line_shows_a_passed_reset_as_full():
     statusline.record({"rate_limits": {"five_hour": {"used_percentage": 90, "resets_at": NOW - 10}}}, now=NOW)
     line = statusline.record({"rate_limits": {"seven_day": {"used_percentage": 10, "resets_at": 4000000000}}}, now=NOW)
-    assert line.startswith("Left 5h 100%")
+    assert line.startswith("Left 5h ~100%")  # assumed after the reset, not measured
 
 
 def test_an_unreadable_chain_file_is_ignored():
