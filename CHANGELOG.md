@@ -18,6 +18,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 - A figure assumed after a reset is marked with `~` (`~100%`) in the tooltip, the details window and Claude Code's status line: nothing has been measured since, and the quota may already have been used, for example from the Claude app. Such figures no longer enter the 24-hour chart, and no forecast is made from them.
 - Claude's details show *Last reading from the terminal* with its time, and each window keeps the time of its own reading (shown when it is older than the latest one).
+- Build: Pillow 13.0.0, pytest 9.2 or later, and the latest major versions of the artifact and release actions used by the release workflow.
 - The Claude "no data" text explains that its figures come from Claude Code in a terminal, not the Claude app or the VS Code extension, and that the name opens the usage page on claude.ai.
 
 ## 1.1.0
