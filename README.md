@@ -72,7 +72,7 @@ These services limit how much you can use them in a 5-hour window and a 7-day wi
 | Details | Opens the details window (same as a left click) |
 | Refresh | Reads the data right now |
 | Providers | Turns each service on or off in the icon; **Put first** changes their order |
-| Icon | Logo and percentage, or double bar, and the rotation speed, see [Customise the icon](#customise-the-icon) |
+| Icon | Logo and percentage, or double bar, one icon per service, and the rotation speed, see [Customise the icon](#customise-the-icon) |
 | Sound | Turns the sounds on or off |
 | Notifications | Turns the Windows notifications on or off |
 | Low quota alert | When the low-quota sound and notification come: under 5, 10 (default) or 20 % |
@@ -110,7 +110,9 @@ Right-click > **Icon**:
 | **Logo and percentage** (default) | One service at a time: its logo at full size and its remaining quota in a badge. Works with a single service too |
 | **Double bar** | Two services at once, each a coloured dot (orange Claude, green ChatGPT, blue Gemini) and a bar that empties as the quota drops. With three services, the icon shows two, then the next one. With a single service, its 5-hour window is on top and its 7-day window below |
 
-**Rotation speed** (3, 5 or 10 seconds) sets how long each service, or pair, stays on screen. **Providers** hides the services you do not want to see, and **Providers > Put first** changes their order.
+**One icon per service** puts a separate icon in the notification area for each service you show, with no rotation: each keeps its own figure and tooltip, in the chosen style (with the double bar, each icon shows that service's 5-hour and 7-day windows). Windows may place new icons in the hidden area (^): drag them next to the clock to keep them in view.
+
+**Rotation speed** (3, 5 or 10 seconds) sets how long each service, or pair, stays on screen when they share one icon. **Providers** hides the services you do not want to see, and **Providers > Put first** changes their order.
 
 The colours change at 50 % and 20 % left. To move these thresholds, set `warn_threshold` and `critical_threshold` in `config.json` while Quota-Tray is closed. The badge figures get bigger and bolder when Windows draws larger tray icons (125 % scaling and above).
 

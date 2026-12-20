@@ -63,6 +63,8 @@ class TrayApp:
         self.flash_until = 0.0
         self.flash_key: Optional[str] = None  # provider whose reset is flashing
         self.icon = None
+        self.extra_icons: list = []  # with "one icon per service": the icons after the first one
+        self._extra_lock = threading.Lock()
         self._loop_thread: Optional[threading.Thread] = None
         self._menu_dirty = threading.Event()
         self.ui = DetailUI(self.visible, self.history_series)
@@ -120,17 +122,42 @@ class TrayApp:
     def _style(self) -> str:
         return self.cfg.icon_style
 
+    def _slots(self, now: float) -> List[Tuple[List[ProviderData], bool]]:
+        """What each tray icon shows: one rotating icon, or one fixed icon per provider."""
+        if not self.cfg.separate_icons:
+            return [self._frame(now)]
+        blink = now < self.flash_until and int(now * 2) % 2 == 0
+        slots = [([p], blink and p.key == self.flash_key) for p in self.visible()]
+        return slots or [([], False)]
+
+    def _slot_tooltips(self, now: float) -> List[str]:
+        if not self.cfg.separate_icons:
+            return [tooltip(self.visible(), now)]
+        return [tooltip(providers, now) for providers, _ in self._slots(now)]
+
+    def _new_images(self, now: float) -> list:
+        """One entry per tray icon: its new image, or None if it would look the same as now."""
+        slots = self._slots(now)
+        previous = self._last_key if isinstance(self._last_key, list) else []
+        drawn = []
+        for index, (providers, highlight) in enumerate(slots):
+            items = [icon_item(p, now) for p in providers]
+            key = (tuple((i.key, _round(i.remaining), _round(i.five_hour), _round(i.seven_day)) for i in items),
+                   self._style(), highlight)
+            if index < len(previous) and previous[index] == key:
+                drawn.append(None)
+                continue
+            image = render_icon(items, self.size, self._style(), highlight)
+            # Remembered only once drawn: a failed drawing is tried again at the next tick.
+            previous = previous[:index] + [key] + previous[index + 1:]
+            self._last_key = previous
+            drawn.append(image)
+        self._last_key = previous[:len(slots)]
+        return drawn
+
     def _new_image(self, now: float):
-        """The icon to show, or None if it would look the same as the current one."""
-        frame, highlight = self._frame(now)
-        items = [icon_item(p, now) for p in frame]
-        key = (tuple((i.key, _round(i.remaining), _round(i.five_hour), _round(i.seven_day)) for i in items),
-               self._style(), highlight)
-        if key == self._last_key:
-            return None
-        image = render_icon(items, self.size, self._style(), highlight)
-        self._last_key = key  # only once drawn: a failed drawing is tried again at the next tick
-        return image
+        """The first icon's new image, or None if it would look the same as the current one."""
+        return self._new_images(now)[0]
 
     # ----- menu (pystray calls each action with the icon and the item) -----
 
@@ -153,7 +180,9 @@ class TrayApp:
             choice(lambda: t("menu.icon_badge"), "icon_style", BADGE),
             choice(lambda: t("menu.icon_bars"), "icon_style", BARS),
             pystray.Menu.SEPARATOR,
-            item(lambda _i: t("menu.icon_speed"), speeds),
+            item(lambda _i: t("menu.icon_separate"), self._toggle("separate_icons"),
+                 checked=lambda _i: self.cfg.separate_icons),
+            item(lambda _i: t("menu.icon_speed"), speeds, enabled=lambda _i: not self.cfg.separate_icons),
         )
         languages = pystray.Menu(
             choice(lambda: t("lang.auto"), "language", "auto"),
@@ -240,15 +269,18 @@ class TrayApp:
         self._refresh_now.set()
 
     def _update_menu(self) -> None:
-        """Ask the icon thread to rebuild. A failed request stays pending for the next poll."""
+        """Ask each icon's thread to rebuild. A failed request stays pending for the next poll."""
         if self.icon is None:
             return
         self._menu_dirty.clear()
-        try:
-            self.icon.update_menu()
-        except Exception:
-            self._menu_dirty.set()
-            self._note_error()
+        with self._extra_lock:
+            icons = [self.icon] + list(self.extra_icons)
+        for icon in icons:
+            try:
+                icon.update_menu()
+            except Exception:
+                self._menu_dirty.set()
+                self._note_error()
 
     def _icon_class(self, base):
         """Route both pystray callbacks and poll requests through the Win32 message loop."""
@@ -258,14 +290,19 @@ class TrayApp:
 
         refresh = win32.WM_USER + 42
         app = self
-        owner = threading.get_ident()
 
         class TrayIcon(base):
             _popup = False
 
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs)
+                self._creator = threading.get_ident()
                 self._message_handlers[refresh] = lambda _w, _l: self.update_menu()
+
+            def _owner(self) -> int:
+                """The thread running this icon's message loop (each extra icon has its own)."""
+                thread = getattr(self, "_thread", None)
+                return thread.ident if thread is not None and thread.ident else self._creator
 
             def _on_notify(self, wparam, lparam):
                 self._popup = lparam == win32.WM_RBUTTONUP
@@ -279,7 +316,7 @@ class TrayApp:
             def update_menu(self):
                 if app._stop.is_set():
                     return
-                if threading.get_ident() != owner:
+                if threading.get_ident() != self._owner():
                     if not win32.PostMessage(self._hwnd, refresh, 0, 0):
                         raise OSError("Could not request a menu refresh")
                     return
@@ -376,7 +413,35 @@ class TrayApp:
 
     def _quit(self, _icon, _item) -> None:
         self._stop.set()
+        self._sync_extra_icons(0)
         self.icon.stop()
+
+    def _sync_extra_icons(self, wanted: int) -> None:
+        """Starts or stops the extra icons so that there are `wanted` of them (each runs in its
+        own thread, with the same menu as the first icon)."""
+        import pystray
+
+        with self._extra_lock:
+            while len(self.extra_icons) > wanted:
+                icon = self.extra_icons.pop()
+                for _ in range(40):  # its window must exist to receive the stop message
+                    if getattr(icon, "_hwnd", True):
+                        break
+                    time.sleep(0.05)
+                try:
+                    icon.stop()
+                except Exception:
+                    self._note_error()
+            while len(self.extra_icons) < wanted and not self._stop.is_set():
+                index = len(self.extra_icons) + 1
+                icon = self._icon_class(pystray.Icon)(f"quota-tray-{index}", self._blank(), "Quota-Tray",
+                                                       self._menu())
+                icon.run_detached()
+                self.extra_icons.append(icon)
+                self._last_key = None  # the new icon gets its image at the next tick
+
+    def _blank(self):
+        return render_icon([], self.size, self._style())
 
     # ----- events -----
 
@@ -429,7 +494,7 @@ class TrayApp:
         if self._menu_dirty.is_set() or [(p.key, p.available) for p in self.snapshot.providers] != before:
             self._update_menu()  # e.g. Gemini found after its first (background) check
         self._next_poll_at = self._next_reset(now)
-        self.icon.title = tooltip(self.visible(), now)
+        self._apply_tooltips(now)
         if self.cfg.history and self.demo is None:
             self.history.record(self.snapshot.providers, now)
 
@@ -460,13 +525,28 @@ class TrayApp:
                 except Exception:  # the loop must never stop
                     self._note_error()
             try:
-                image = self._new_image(now)
-                if image is not None:
-                    self.icon.icon = image
+                self._draw(now)
             except Exception:  # a drawing error must not stop the updates: note it once, retry
                 self._last_key = None
                 self._note_error()
             self._stop.wait(TICK_SECONDS)
+
+    def _draw(self, now: float) -> None:
+        slots = len(self._slots(now))
+        if len(self.extra_icons) != slots - 1:
+            self._sync_extra_icons(slots - 1)
+            self._apply_tooltips(now)
+        with self._extra_lock:
+            icons = [self.icon] + list(self.extra_icons)
+        for icon, image in zip(icons, self._new_images(now)):
+            if image is not None:
+                icon.icon = image  # an extra icon shows itself once its own thread has started
+
+    def _apply_tooltips(self, now: float) -> None:
+        with self._extra_lock:
+            icons = [self.icon] + list(self.extra_icons)
+        for icon, text in zip(icons, self._slot_tooltips(now)):
+            icon.title = text
 
     def _note_error(self) -> None:
         """Writes the first unexpected error of the loop to error.log (the app has no console)."""
@@ -487,10 +567,10 @@ class TrayApp:
         now = time.time()
         self.snapshot, first_events = self.monitor.poll(now)
         self._next_poll_at = self._next_reset(now)
-        frame, _ = self._frame(now)
+        frame, _ = self._slots(now)[0]
         icon_class = self._icon_class(pystray.Icon)
         image = render_icon([icon_item(p, now) for p in frame], self.size, self._style())
-        self.icon = icon_class("quota-tray", image, tooltip(self.visible(), now), self._menu())
+        self.icon = icon_class("quota-tray", image, self._slot_tooltips(now)[0], self._menu())
 
         def setup(icon) -> None:
             icon.visible = True
@@ -501,6 +581,7 @@ class TrayApp:
         self.ui.start()
         self.icon.run(setup=setup)
         self._stop.set()
+        self._sync_extra_icons(0)
         stop_running()  # no Gemini CLI outlives the app
         if self._loop_thread is not None:
             self._loop_thread.join(timeout=2)

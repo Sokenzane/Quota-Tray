@@ -14,6 +14,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ## 1.1.1
 
+### Added
+
+- **One icon per service** (right-click > Icon): a separate tray icon for each service shown, each with its own figure and tooltip, in the chosen style, instead of one rotating icon. Off by default.
+
 ### Changed
 
 - A figure assumed after a reset is marked with `~` (`~100%`) in the tooltip, the details window and Claude Code's status line: nothing has been measured since, and the quota may already have been used, for example from the Claude app. Such figures no longer enter the 24-hour chart, and no forecast is made from them.

@@ -23,6 +23,7 @@ class Config:
     language: str = "auto"  # "auto" follows the Windows display language
     icon_style: str = BADGE  # BADGE: logo + value, one provider at a time; BARS: double bar
     rotate_seconds: int = 5
+    separate_icons: bool = False  # one tray icon per provider instead of one rotating icon
     low_alert: int = 10  # % left under which the "low quota" sound and notification come
     warn_threshold: int = 50  # colours: amber at this % left and below...
     critical_threshold: int = 20  # ...red under this one
@@ -75,7 +76,8 @@ class Config:
             warn, critical = 50, 20
         return cls(sound=flag("sound"), notifications=flag("notifications"),
                    language=pick("language", LANGUAGE_CHOICES), icon_style=pick("icon_style", STYLE_CHOICES),
-                   rotate_seconds=pick("rotate_seconds", ROTATE_CHOICES), low_alert=pick("low_alert", LOW_ALERT_CHOICES),
+                   rotate_seconds=pick("rotate_seconds", ROTATE_CHOICES), separate_icons=flag("separate_icons"),
+                   low_alert=pick("low_alert", LOW_ALERT_CHOICES),
                    warn_threshold=warn, critical_threshold=critical,
                    follow_active=flag("follow_active"), history=flag("history"),
                    hidden_providers=keys("hidden_providers"), order=keys("order") or list(KEYS))

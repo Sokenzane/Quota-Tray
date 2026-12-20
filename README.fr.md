@@ -72,7 +72,7 @@ Ces services limitent ton usage sur une fenêtre de 5 heures et une fenêtre de 
 | Détails | Ouvre la fenêtre de détail (comme un clic gauche) |
 | Actualiser | Relit les données tout de suite |
 | Services | Affiche ou masque chaque service dans l'icône ; **Mettre en premier** change leur ordre |
-| Icône | Logo et pourcentage, ou double barre, et la vitesse de rotation, voir [Personnaliser l'icône](#personnaliser-licône) |
+| Icône | Logo et pourcentage, ou double barre, une icône par service, et la vitesse de rotation, voir [Personnaliser l'icône](#personnaliser-licône) |
 | Son | Active ou coupe les sons |
 | Notifications | Active ou coupe les notifications de Windows |
 | Alerte quota bas | Quand viennent le son et la notification de quota bas : sous 5, 10 (par défaut) ou 20 % |
@@ -110,7 +110,9 @@ Clic droit > **Icône** :
 | **Logo et pourcentage** (par défaut) | Un service à la fois : son logo en grand et son quota restant dans un badge. Fonctionne aussi avec un seul service |
 | **Double barre** | Deux services à la fois, chacun avec un point de couleur (orange Claude, vert ChatGPT, bleu Gemini) et une barre qui se vide quand le quota baisse. Avec trois services, l'icône en montre deux, puis le suivant. Avec un seul service, sa fenêtre de 5 heures est en haut et celle de 7 jours en bas |
 
-La **vitesse de rotation** (3, 5 ou 10 secondes) règle combien de temps chaque service, ou chaque paire, reste affiché. **Services** masque ceux que tu ne veux pas voir, et **Services > Mettre en premier** change leur ordre.
+**Une icône par service** met une icône séparée dans la zone de notification pour chaque service affiché, sans rotation : chacune garde son chiffre et son infobulle, dans le style choisi (avec la double barre, chaque icône montre les fenêtres de 5 heures et de 7 jours de son service). Windows peut ranger les nouvelles icônes dans la zone masquée (^) : fais-les glisser près de l'horloge pour les garder visibles.
+
+La **vitesse de rotation** (3, 5 ou 10 secondes) règle combien de temps chaque service, ou chaque paire, reste affiché quand ils partagent une icône. **Services** masque ceux que tu ne veux pas voir, et **Services > Mettre en premier** change leur ordre.
 
 Les couleurs changent à 50 % et 20 % restant. Pour déplacer ces seuils, règle `warn_threshold` et `critical_threshold` dans `config.json` quand Quota-Tray est fermé. Les chiffres du badge deviennent plus grands et plus gras quand Windows agrandit les icônes (mise à l'échelle de 125 % et plus).
 
